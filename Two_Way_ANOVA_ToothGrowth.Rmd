@@ -1,7 +1,7 @@
 ---
 title: "Two-Way ANOVA: ToothGrowth Dataset"
-author: "Your Name"
-date: "r Sys.Date()"
+author: "Ericha Lyne A. Villamater"
+date: "2026-12-10"
 output:
   pdf_document:
     latex_engine: xelatex
