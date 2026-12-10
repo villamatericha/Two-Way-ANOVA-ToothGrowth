@@ -1,0 +1,361 @@
+---
+title: "Two-Way ANOVA: ToothGrowth Dataset"
+author: "Your Name"
+date: "r Sys.Date()"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    number_sections: true
+fontsize: 11pt
+geometry: "margin=1in"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+
+# Title Page and Research Problem
+
+*Course:* BIO2105 – Biostatistics
+
+*Assessment:* Summative Assessment 2
+
+*Topic:* Two-Way Between-Subjects ANOVA
+
+## Research Problem
+
+This study investigates whether tooth length in guinea pigs
+differs significantly according to vitamin C supplement type
+and dosage. It also examines whether the effect of supplement
+type on tooth length depends on the administered dose.
+
+# Introduction and Dataset Description
+
+The ToothGrowth dataset is a built-in dataset in R that
+contains observations on the length of odontoblasts in
+60 guinea pigs. Each guinea pig received vitamin C through
+one of two supplement types: orange juice (OJ) or
+ascorbic acid (VC).
+
+The supplements were administered at three dose levels:
+0.5, 1.0, and 2.0 mg/day.
+
+The study examines the effects of supplement type and
+vitamin C dose on tooth length.
+
+The variables used in the analysis are:
+
+- len: Tooth length (dependent variable)
+- supp: Supplement type (Factor A)
+- dose: Vitamin C dose (Factor B)
+
+```{r cars}
+# Load required packages
+library(tidyverse)
+library(car)
+library(emmeans)
+library(effectsize)
+library(knitr)
+
+# Load the ToothGrowth dataset
+data("ToothGrowth", package = "datasets")
+
+# Examine the dataset
+head(ToothGrowth)
+str(ToothGrowth)
+summary(ToothGrowth)
+dim(ToothGrowth)
+
+# Check for missing values
+colSums(is.na(ToothGrowth[, c("len", "supp", "dose")]))
+
+# Prepare the dataset
+tg <- ToothGrowth %>%
+  mutate(
+    supp = factor(supp),
+    dose = factor(dose,
+                  levels = c(0.5, 1.0, 2.0))
+  )
+
+# Remove incomplete observations if necessary
+tg <- tg %>%
+  drop_na(len, supp, dose)
+
+# Check treatment group frequencies
+table(tg$supp, tg$dose)
+
+# Final sample size
+nrow(tg)
+```
+
+# Descriptive Statistics
+
+Descriptive statistics were calculated to summarize
+tooth length across the six supplement-by-dose
+treatment combinations.
+
+```{r}
+# Calculate descriptive statistics
+descriptive_stats <- tg %>%
+  group_by(supp, dose) %>%
+  summarise(
+    n = n(),
+    mean = mean(len),
+    sd = sd(len),
+    .groups = "drop"
+  )
+
+# Display results
+kable(
+  descriptive_stats,
+  digits = 2,
+  caption = "Descriptive Statistics of Tooth Length"
+)
+```
+
+```{r}
+# Boxplot of tooth length by supplement and dose
+ggplot(tg, aes(x = dose, y = len, fill = supp)) +
+  geom_boxplot(position = position_dodge(0.8)) +
+  labs(
+    title = "Tooth Length by Supplement Type and Dose",
+    x = "Vitamin C Dose (mg/day)",
+    y = "Tooth Length",
+    fill = "Supplement Type"
+  ) +
+  theme_minimal()
+```
+```{r}
+# Interaction plot
+interaction.plot(
+  x.factor = tg$dose,
+  trace.factor = tg$supp,
+  response = tg$len,
+  fun = mean,
+  type = "b",
+  col = c("blue", "red"),
+  pch = c(16, 17),
+  xlab = "Vitamin C Dose (mg/day)",
+  ylab = "Mean Tooth Length",
+  trace.label = "Supplement Type",
+  main = "Interaction Plot of Supplement Type and Dose"
+)
+```
+
+## A. Independence of Observations
+
+Independence of observations is assumed based on the
+study design, in which each guinea pig contributes
+one observation under only one supplement-and-dose
+treatment combination.
+
+This assumption is design-related and cannot be
+statistically confirmed using the Shapiro-Wilk or
+Levene's test. However, the available dataset does
+not provide detailed information about animal
+randomization, housing conditions, or possible
+shared environmental influences. Therefore,
+independence is assumed based on the supplied
+study description, but cannot be fully verified.
+
+```{r}
+# Fit Two-Way ANOVA model
+model <- aov(len ~ supp * dose, data = tg)
+
+# Examine model results
+summary(model)
+
+# Extract residuals
+residuals_model <- residuals(model)
+
+# Normal Q-Q plot
+qqnorm(
+  residuals_model,
+  main = "Normal Q-Q Plot of ANOVA Residuals"
+)
+
+qqline(residuals_model, col = "red")
+
+# Shapiro-Wilk test
+shapiro.test(residuals_model)
+```
+```{r}
+# Create six treatment groups
+tg$group <- interaction(tg$supp, tg$dose)
+
+# Levene's test
+leveneTest(len ~ group, data = tg)
+```
+```{r}
+# Boxplots for potential outliers
+ggplot(tg, aes(x = group, y = len, fill = supp)) +
+  geom_boxplot() +
+  labs(
+    title = "Outlier Detection Across Treatment Groups",
+    x = "Treatment Groups",
+    y = "Tooth Length"
+  ) +
+  theme_minimal()
+
+# Residuals versus fitted values
+plot(
+  model,
+  which = 1,
+  main = "Residuals vs Fitted Values"
+)
+```
+```{r}
+# Set sum-to-zero contrast coding
+options(contrasts = c("contr.sum", "contr.poly"))
+
+# Fit the Two-Way ANOVA model
+model <- aov(len ~ supp * dose, data = tg)
+
+# Generate Type III ANOVA table
+anova_results <- car::Anova(
+  model,
+  type = 3
+)
+
+# Display ANOVA table
+anova_results
+```
+A Two-Way Between-Subjects ANOVA was conducted using the aov() function in R. Type III sums of squares were obtained using the Anova() function from the car package, with sum-to-zero contrast coding.
+
+Hypothesis 1: Main Effect of Supplement Type
+H0: Mean tooth length is equal between OJ and VC.
+H1: Mean tooth length differs between OJ and VC.
+
+Hypothesis 2: Main Effect of Dose
+H0: Mean tooth length is equal across the three dose levels.
+H1: At least one dose level has a different mean tooth length.
+
+Hypothesis 3: Interaction Effect
+H0: There is no interaction between supplement type and dose.
+H1: There is an interaction between supplement type and dose.
+
+
+A. Post-hoc / Simple-effects comparisons
+```{r}
+# Obtain p-value of interaction
+interaction_p <- anova_results["supp:dose", "Pr(>F)"]
+
+# Check whether interaction is significant
+if (interaction_p <= 0.05) {
+
+  # Compare doses within each supplement type
+  dose_comparisons <- emmeans(
+    model,
+    pairwise ~ dose | supp,
+    adjust = "holm"
+  )
+
+  print(dose_comparisons)
+
+  # Compare supplements within each dose level
+  supp_comparisons <- emmeans(
+    model,
+    pairwise ~ supp | dose,
+    adjust = "holm"
+  )
+
+  print(supp_comparisons)
+
+} else {
+
+  # Examine main effect of dose
+  dose_p <- anova_results["dose", "Pr(>F)"]
+
+  if (dose_p <= 0.05) {
+
+    dose_means <- emmeans(model, ~ dose)
+
+    print(
+      pairs(dose_means, adjust = "tukey")
+    )
+
+  } else {
+    cat("No dose post-hoc comparisons are necessary.")
+  }
+
+  # Supplement has only two levels.
+  # No separate multi-group post-hoc test is needed.
+}
+```
+B. Effect Size: Partial Eta-Squared
+```{r}
+# Calculate partial eta-squared
+effect_sizes <- effectsize::eta_squared(
+  anova_results,
+  partial = TRUE
+)
+
+# Display effect sizes
+effect_sizes
+```
+
+# Statistical Interpretation and Conclusion
+
+## Descriptive Findings
+
+The descriptive statistics showed that mean tooth length increased as the vitamin C dose increased for both supplement types. For the orange juice (OJ) group, the mean tooth lengths were 13.23, 22.70, and 26.06 at doses of 0.5, 1.0, and 2.0 mg/day, respectively. Meanwhile, the ascorbic acid (VC) group had mean tooth lengths of 7.98, 16.77, and 26.14 at the same dose levels.
+
+At the 0.5 and 1.0 mg/day doses, the OJ group showed higher mean tooth lengths than the VC group. However, at 2.0 mg/day, both supplement groups had nearly identical mean tooth lengths. These findings suggest that increasing the vitamin C dose was associated with greater tooth growth, while the difference between supplement types varied across dose levels.
+
+## Assumption Testing
+
+The independence of observations was assumed based on the study design, in which each guinea pig contributed one observation under only one supplement-and-dose treatment combination. However, this assumption could not be fully verified because the dataset did not provide detailed information regarding randomization, housing conditions, or other possible sources of dependence.
+
+The Shapiro-Wilk test showed that the residuals did not significantly deviate from normality (W = 0.985, p = 0.669). Since the p-value was greater than 0.05, there was insufficient evidence to reject the assumption of normality. The Q-Q plot should also be examined to determine whether the residuals approximately followed the reference line.
+
+Levene’s test indicated no significant difference in variances among the six treatment groups (F = 1.709, p = 0.148). Since the p-value was greater than 0.05, the assumption of homogeneity of variances was considered satisfied.
+
+The boxplots showed potential outliers in the OJ group at 2.0 mg/day and the VC group at 1.0 mg/day. However, these observations were retained because there was no sufficient justification for their removal. The residuals-versus-fitted plot should also be examined for systematic patterns or unequal spread. Overall, the statistical assumption tests did not indicate serious violations of normality or homogeneity, although independence remained an assumption based on the study design.
+
+## Two-Way ANOVA Findings
+
+A Two-Way Between-Subjects ANOVA was conducted to determine the effects of supplement type and vitamin C dose on tooth length in guinea pigs. The analysis used Type III sums of squares with sum-to-zero contrast coding. The significance level was set at 0.05.
+
+The results revealed a statistically significant main effect of supplement type, F(1, 54) = 15.572, p less than 0.001. Therefore, the null hypothesis was rejected, indicating that mean tooth length differed significantly between the OJ and VC groups when averaged across dose levels.
+
+The main effect of dose was also statistically significant, F(2, 54) = 92.000, p less than 0.001. Thus, the null hypothesis was rejected, indicating that at least one dose level produced a significantly different mean tooth length compared with the others.
+
+Furthermore, a statistically significant interaction was observed between supplement type and dose, F(2, 54) = 4.107, p = 0.022. Therefore, the null hypothesis was rejected, indicating that the effect of supplement type on tooth length depended on the administered vitamin C dose.
+
+## Post-Hoc Analysis and Effect Size
+
+Since the interaction between supplement type and dose was statistically significant, simple-effects comparisons were conducted to further examine the differences between treatment groups.
+
+Comparisons of dose levels within each supplement type showed that all three dose levels differed significantly from one another in both the OJ and VC groups after Holm adjustment. In both groups, tooth length increased significantly as the vitamin C dose increased.
+
+Comparisons between supplement types at each dose level showed that the OJ group had significantly greater mean tooth length than the VC group at 0.5 mg/day (p = 0.002) and 1.0 mg/day (p less than 0.001). However, no significant difference was observed between the two supplement types at 2.0 mg/day (p = 0.961).
+
+The partial eta-squared values indicated that dose had the largest effect on tooth length (ηp² = 0.773), followed by supplement type (ηp² = 0.224). The interaction between supplement type and dose had a partial eta-squared value of 0.132. These results suggest that dose accounted for the largest proportion of effect-related variance, while supplement type and its interaction with dose also contributed to differences in tooth length.
+
+## Overall Conclusion
+
+The findings indicate that both supplement type and vitamin C dose significantly influenced tooth length in guinea pigs. Tooth length generally increased as the administered dose increased, with the OJ group showing greater mean tooth lengths at the lower dose levels. However, at the highest dose of 2.0 mg/day, the difference between OJ and VC was no longer statistically significant.
+
+The significant interaction between supplement type and dose indicates that the effect of supplement type varied depending on the administered dose. This suggests that the relationship between vitamin C supplementation and tooth growth cannot be explained by considering supplement type or dose independently.
+
+Biologically, the findings suggest that increasing vitamin C dosage was associated with greater tooth growth, while differences between the two delivery methods were more evident at lower doses. However, these findings should be interpreted within the limitations of the dataset, including its relatively small sample size of 60 guinea pigs and the absence of detailed information regarding randomization and other experimental conditions. The results should not automatically be generalized to other species or treatment settings.
